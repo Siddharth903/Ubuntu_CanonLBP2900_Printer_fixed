@@ -1,136 +1,163 @@
 # Ubuntu_CanonLBP2900_Printer_fixed
 Correct Printer Back-end and install these files for Ubuntu 24.04 LTS
 
-# 🖨️ Canon LBP2900 Printer Fix Guide (Ubuntu/Linux)
+# First download the deb files and setup.sh and Perform
+  open terminal and type- $./canon_lbp_setup.sh
+  Always connect your Printer either USB or Bluetooth and connect reconnect select your Printer as there would be a all list of printer present 
+  Mostly it will work correctly if not proceed by below steps.
 
-## 1. Install Dependencies
+## Canon LBP2900 on Ubuntu (24.04 and similar) using the steps we debugged together.
+   This will make your printer work on boot and after unplug/replug without manual intervention.
 
 
-sudo apt update
-sudo apt install build-essential libglade2-dev libcups2-dev cups system-config-printer
 
+# 🖨️ Canon LBP2900 Ubuntu Installation & Auto-Fix Guide
 
+## 1. Install Canon CAPT Driver
 
+1. Download & install the CAPT driver (v2.71). If you don’t have it already:
 
-## 2. Download & Install Canon CAPT Driver
+   
+   sudo apt update
+   sudo apt install libglade2-0
+   # Then install the Canon CAPT deb package you downloaded (cnrdrvcups-capt & cnrdrvcups-common)
+   sudo dpkg -i cnrdrvcups-common*.deb cnrdrvcups-capt*.deb
+   sudo apt --fix-broken install
+   
 
-1. Download CAPT driver (from Canon Asia/Europe site).
-   File usually named like: `Linux_CAPT_PrinterDriver_Vxxx_uk_EN.tar.gz`
+2. Restart CUPS:
 
-2. Extract and install:
+   
+   sudo service cups restart
+   
 
 
-tar -xvzf Linux_CAPT_PrinterDriver_Vxxx_uk_EN.tar.gz
-cd Linux_CAPT_PrinterDriver_Vxxx_uk_EN
-cd 64-bit_Driver  # or 32-bit_Driver depending on your system
-sudo dpkg -i cndrvcups-common_*.deb
-sudo dpkg -i cndrvcups-capt_*.deb
 
+## 2. Add the Printer
 
-Fix missing dependencies if any:
+1. Find device path:
 
+   
+   lpinfo -v | grep LBP2900
+   
 
-sudo apt --fix-broken install
+   You’ll see something like:
 
+   
+   direct usb://Canon/LBP2900?serial=0000A2B9AL3J
+   
 
+2. Register printer with CUPS:
 
+   
+   sudo lpadmin -p LBP2900 -m CNCUPSLBP2900CAPTK.ppd -v ccp:/var/ccpd/fifo0 -E
+   
 
-## 3. Add Printer to CUPS
+3. Map printer in CCPD:
 
-Find USB ID:
+   
+   sudo /usr/sbin/ccpdadmin -p LBP2900 -o /dev/usb/lp0
+   
 
+4. Verify:
 
-lsusb
+   
+   sudo /usr/sbin/ccpdadmin -l
+   
 
+   Expected:
 
-Example output (for LBP2900):
+   
+   LBP2900 -> /dev/usb/lp0
+   
 
 
-Bus 001 Device 005: ID 04a9:2676 Canon, Inc. LBP2900
 
+## 3. Fix `ccpd.service`
 
-Add printer:
+1. Edit service file:
 
+   
+   sudo nano /etc/systemd/system/ccpd.service
+   
 
-sudo lpadmin -p LBP2900 -m CNCUPSLBP2900CAPTK.ppd -v ccp://localhost:59687 -E
+2. Paste:
 
+   ini
+   [Unit]
+   Description=Canon Printer Daemon for CUPS
+   After=cups.service
+   Requires=cups.service
 
+   [Service]
+   ExecStart=/usr/sbin/ccpd
+   ExecStop=/usr/bin/pkill -f ccpd
+   Restart=always
+   RestartSec=5
+   Type=forking
 
+   [Install]
+   WantedBy=multi-user.target
+   
 
-## 4. Start & Enable Canon Daemon (CCPD)
+3. Reload and enable:
 
+   
+   sudo systemctl daemon-reload
+   sudo systemctl enable ccpd
+   sudo systemctl restart ccpd
+   
 
-sudo systemctl stop ccpd
-sudo systemctl disable ccpd
+4. Verify it runs:
 
-sudo cp /etc/init.d/ccpd /etc/systemd/system/ccpd.service
-sudo systemctl daemon-reload
-sudo systemctl enable ccpd
-sudo systemctl start ccpd
+   
+   ps -e | grep ccpd
+   
 
+   ✅ You should see two ccpd processes.
 
-Check status:
 
 
-systemctl status ccpd
+## 4. Auto-Restart When Printer is Plugged
 
+1. Create a udev rule:
 
-Should show **active (running)**.
+   
+   sudo nano /etc/udev/rules.d/85-canon-lbp2900.rules
+   
 
+2. Paste:
 
+   
+   SUBSYSTEM=="usb", ATTRS{idVendor}=="04a9", ATTRS{idProduct}=="2676", ACTION=="add", RUN+="/bin/systemctl restart ccpd.service"
+   
 
-## 5. Register Printer with CCPD
+3. Reload rules:
 
+   
+   sudo udevadm control --reload-rules
+   
 
-sudo ccpdadmin -p LBP2900 -o /dev/usb/lp0
+Now whenever you plug in the printer, `ccpd` restarts automatically.
 
 
-Verify:
 
+## 5. Test Printing
 
-ccpdadmin
+1. Test via CLI:
 
+   
+   echo "Hello Canon" | lp -d LBP2900
+   
 
-You should see `LBP2900` mapped.
+2. Or GUI:
+   Settings → Printers → LBP2900 → Test Page
 
 
 
-## 6. Restart Services & Test Print
+# 🎯 Final Behavior
 
+* ✅ On boot: Printer is ready automatically.
+* ✅ If unplug/replug: udev rule restarts CCPD automatically.
+* ✅ No need to redo steps again.
 
-sudo systemctl restart cups
-sudo systemctl restart ccpd
-
-
-Print test page from:
-
-
-system-config-printer
-
-
-(or Ubuntu Printer Settings → LBP2900 → Test Page).
-
-
-
-## 7. Common Debug Fixes
-
-* If printer not detected:
-
-
-lsusb
-dmesg | grep -i usb
-
-
-* If daemon not running:
-
-
-sudo systemctl restart ccpd
-
-
-* If nothing prints:
-
-
-sudo cancel -a
-
-
-(restart print queue)
